@@ -269,6 +269,7 @@ partial def execute (m : Machine) (st0 : State) (programId : ByteArray) (metas :
   -- What the versions of sBPF change. In 1 and 2 a function moves the stack pointer itself. 2 re-encodes
   -- arithmetic and memory instructions. 3 goes back to version 0's instructions and adds 32-bit conditional
   -- jumps, calls that are either relative or name a system call by hash, and the stricter file format.
+  let gaps := p.version == 0
   let ownStack := p.version == 1 || p.version == 2
   let v2 := p.version == 2
   let v3 := p.version >= 3
@@ -293,7 +294,7 @@ partial def execute (m : Machine) (st0 : State) (programId : ByteArray) (metas :
   let starts := p.starts
   if native != 0 then
     let held := if p.elf.size > p.roFile then p.roLow + (p.elf.size - p.roFile) else p.roLow
-    regs := Jit.prepare regs budget heapSize inputLen p.roRegion p.roLow (if p.roHigh < held then p.roHigh else held) p.roFile
+    regs := Jit.prepare regs budget gaps heapSize inputLen p.roRegion p.roLow (if p.roHigh < held then p.roHigh else held) p.roFile
   repeat
     if native != 0 then
       if pc < count then
@@ -444,7 +445,7 @@ partial def execute (m : Machine) (st0 : State) (programId : ByteArray) (metas :
           status := callDepthExceeded
           break
         if !ownStack then
-          regs := regs.set! 10 (regs[10]! + frameBytes.toUInt64)
+          regs := regs.set! 10 (regs[10]! + (if gaps then gappedFrameBytes else frameBytes).toUInt64)
         if target >= p.count.toUInt64 then
           status := executionOverrun
           break

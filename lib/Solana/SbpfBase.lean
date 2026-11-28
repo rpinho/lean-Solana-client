@@ -484,7 +484,16 @@ def locate (p : Program) (inputLen : Nat) (addr : UInt64) (len : Nat) (write : B
   let region := addr >>> 32
   let off := (addr &&& 0xFFFFFFFF).toNat
   if len > 0x10000000 then Wire.bad
-  else if region == 2 then (if off + len <= stackBytes then off else Wire.bad)
+  else if region == 2 then
+    if p.version == 0 then
+      -- Every other frame in the program's address space is a gap. In the array the frames sit
+      -- next to each other. As in Agave, only where an access starts is checked: one that runs past
+      -- the end of a frame reads the start of the next frame, not the gap.
+      let frame := off / frameBytes
+      let within := off % frameBytes
+      let at_ := (frame / 2) * frameBytes + within
+      if frame % 2 != 0 || at_ + len > stackBytes then Wire.bad else at_
+    else (if off + len <= stackBytes then off else Wire.bad)
   else if region == 3 then (if off + len <= p.heap then stackBytes + off else Wire.bad)
   else if region == 4 then (if off + len <= inputLen then stackBytes + p.heap + off else Wire.bad)
   else if region == p.roRegion && !write then
