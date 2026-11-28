@@ -29,6 +29,9 @@ run: build/leansol
 	./build/leansol
 
 test: $(LEANC)
+	@grep -m1 'model name' /proc/cpuinfo; grep -m1 -o -w bmi2 /proc/cpuinfo || echo 'no bmi2'
+	cc -O1 -Wall -o build/run_vectors checks/x86/run_vectors.c
+	build/run_vectors checks/x86/vectors.tsv
 	tests/run.sh
 
 # ---- optional: the compiler from its C source ------------------------------
