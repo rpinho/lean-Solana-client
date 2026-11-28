@@ -51,7 +51,10 @@ file (the read-only region).
 r10 is the frame pointer, which programs cannot write: it always points one
 frame (4096 bytes) above the bottom of the current function's frame. A load
 or store at `r10 − 8` therefore needs no check and is one `mov` relative to
-r14. Every other access is checked against the tables in `cpu`.
+r14. The frames sit next to each other in memory even in version 0, where
+r10 skips a gap as it moves to the next frame. Every other access is checked
+against the tables in `cpu`, which leave the rest of the version 0 stack to
+the interpreter.
 
 ## Counting
 
@@ -69,6 +72,7 @@ def programStart : UInt64 := 0x100000000
 def stackStart : UInt64 := 0x200000000
 def inputStart : UInt64 := 0x400000000
 def frameBytes : Nat := 4096
+def gappedFrameBytes : Nat := 2 * frameBytes
 def maxDepth : Nat := 64
 def stackBytes : Nat := 262144
 
@@ -321,8 +325,9 @@ def fault (faults : Array UInt64) (site pc : Nat) (uncounted : UInt64) : Array U
   ((faults.push site.toUInt64).push pc.toUInt64).push uncounted
 
 /-- With the number of calls in progress in rax (and room for one more): saves r6-r9, the frame pointer
-and the instruction to return to, and moves up one frame. -/
-def pushFrame (b : ByteArray) (next : UInt64) : ByteArray := Id.run do
+and the instruction to return to, and moves up one frame. The gap, if there is one, is only
+in the program's address space. -/
+def pushFrame (b : ByteArray) (next frameStep : UInt64) : ByteArray := Id.run do
   let mut b := b
   b := (rr b 1 0xFF 0 rax)                                       -- inc rax
   b := rm b 1 0x89 rax rbp (slot cCalls)
@@ -334,7 +339,7 @@ def pushFrame (b : ByteArray) (next : UInt64) : ByteArray := Id.run do
   b := rm b 1 0x8B rax rbp (slot 10)
   b := rx b 1 0x89 rax rbp rdx 0 (at_ + 32)
   b := Fast.push32 (rx b 1 0xC7 0 rbp rdx 0 (at_ + 40)) next
-  b := Fast.push32 (rr b 1 0x81 0 rax) Sbpf.frameBytes.toUInt64  -- add rax, 4096
+  b := Fast.push32 (rr b 1 0x81 0 rax) frameStep
   b := rm b 1 0x89 rax rbp (slot 10)
   b := Fast.push32 (rr b 1 0x81 0 r14) Sbpf.frameBytes.toUInt64
   return b
@@ -342,7 +347,8 @@ def pushFrame (b : ByteArray) (next : UInt64) : ByteArray := Id.run do
 -- ------------------------------------------------------------ the translation
 
 /-- Translates a program. Returns the machine code and, for each instruction, whether the code can be
-entered there; or two empty arrays if this program is left to the interpreter altogether.
+entered there, or two empty arrays if this program is left to the interpreter altogether.
+The versions translated here are 0 and 3.
 
 The code is entered at its first byte with rdi = `cpu`, rsi = the memory, rdx = the program's file, and
 returns with `cpu[cPc]` naming the instruction the interpreter is to carry out next. -/
@@ -366,6 +372,11 @@ def compile (code syscalls calls : Array UInt64) (count entry : Nat) (v3 : Bool)
   b := rm b 1 0x8B r14 rbp (slot 10)
   b := loadConstant b rax Sbpf.stackStart
   b := rr b 1 0x29 rax r14
+  if !v3 then
+    -- In version 0 the virtual offset is 8192 bytes per call, plus 4096 to the top of the frame.
+    -- Halve the offset to close the gaps, then put back the half frame that also got halved.
+    b := (rr b 1 0xC1 5 r14).push 1
+    b := ri b 1 0 r14 (Sbpf.frameBytes / 2).toUInt64
   b := rm b 1 0x03 r14 rbp (slot (cBase + 2))
   for g in [0:10] do
     b := rm b 1 0x8B (hostOf g.toUInt64) rbp (slot g)
@@ -561,7 +572,8 @@ def compile (code syscalls calls : Array UInt64) (count entry : Nat) (v3 : Bool)
         b := (rr b 1 0x83 7 rax).push (Sbpf.maxDepth - 1).toUInt8
         b := jumpIf b 3
         faults := fault faults (b.size - 4) pc uncounted
-        b := pushFrame b (pc + 1).toUInt64
+        let frameStep := if v3 then Sbpf.frameBytes else Sbpf.gappedFrameBytes
+        b := pushFrame b (pc + 1).toUInt64 frameStep.toUInt64
         if opc == 0x8d then
           b := rm b 1 0x8B rax rbp (slot cTemp)
           b := jumpTo b dispatch
@@ -625,12 +637,14 @@ def compile (code syscalls calls : Array UInt64) (count entry : Nat) (v3 : Bool)
 /-- Fills in the parts of `cpu` that say where the program's memory is: the stack (region 2), the heap
 (3) and the input (4) in the memory array one after another, and the read-only part of the program's
 file. `roLow`, `roHigh`, `roFile` as in `Sbpf.Program`. -/
-def prepare (cpu0 : Array UInt64) (budget : UInt64) (heap inputLen : Nat) (roRegion : UInt64)
+def prepare (cpu0 : Array UInt64) (budget : UInt64) (gaps : Bool) (heap inputLen : Nat) (roRegion : UInt64)
     (roLow roHigh roFile : Nat) : Array UInt64 := Id.run do
   let mut cpu := cpu0.set! cBudget budget
   let ro := roRegion.toNat
   for r in [0:5] do
-    let size := if r == 2 then Sbpf.stackBytes else if r == 3 then heap else if r == 4 then inputLen
+    -- The table can describe a whole region only when it is contiguous. A version 0 access to
+    -- the stack through this table goes back to the interpreter, which can tell frames from gaps.
+    let size := if r == 2 then (if gaps then 0 else Sbpf.stackBytes) else if r == 3 then heap else if r == 4 then inputLen
       else if r == ro && roHigh > roLow then roHigh - roLow else 0
     let writable := r >= 2
     cpu := cpu.set! (cLow + r) (if r == ro then roLow.toUInt64 else 0)

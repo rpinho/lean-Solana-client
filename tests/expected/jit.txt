@@ -58,10 +58,10 @@ program 56: custom error 65535, 22 units, data 531581752746508381
 program 57: unsupported instruction: at instruction 1, 40 units, data 531581752746508381
 program 58: success, 11 units, data 531581752746508381
 program 59: unsupported instruction: at instruction 54, 39 units, data 531581752746508381
-1500 programs: 330 finished, 369 ran out of budget, the rest failed otherwise
-all outcomes, units and data together: 16977448983368104643
+1500 programs: 330 finished, 367 ran out of budget, the rest failed otherwise
+all outcomes, units and data together: 18307943176797928851
 machine code and interpreter differ on 0
 translated exactly where it should be: true
-mov r0, 0; exit: 422 bytes of machine code, entered at 010000
-  its last 64: 00100000488b841568020000e933ffffff48c7455802000000e941ffffff4983ef0248c7455800000000e930ffffff4983ef0148c7455801000000e91fffffff
-counter.so: 115 instructions, 5230 bytes, 27e08ba23ef6f1562f6bf982eadf93677cb83a2909680861b70770c13c82332b, blocks d8d1f8e9fd0d3ed10d6d7217ecc994c004c76b5a3e6838c05bcd603e3264c6b9
+mov r0, 0; exit: 434 bytes of machine code, entered at 010000
+  its last 64: 00100000488b841568020000e932ffffff48c7455802000000e940ffffff4983ef0248c7455800000000e92fffffff4983ef0148c7455801000000e91effffff
+counter.so: 115 instructions, 5242 bytes, 6ed3695cab03bc8aca0b8c276f8a5ed521ed469c96ab91ab01c741a423c7ef38, blocks d8d1f8e9fd0d3ed10d6d7217ecc994c004c76b5a3e6838c05bcd603e3264c6b9
